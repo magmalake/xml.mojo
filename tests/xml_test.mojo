@@ -7,11 +7,12 @@ from xml import (
     Document,
     EVENT_END,
     EVENT_EOF,
+    EVENT_PI,
+    EVENT_SKIPPED,
     EVENT_START,
     EVENT_TEXT,
     NO_NODE,
     XmlReader,
-    decode_entities,
     local_name,
 )
 
@@ -53,15 +54,123 @@ def test_attributes() raises:
     assert_equal(r.next().kind, EVENT_EOF)
 
 
-def test_entities() raises:
-    var s = String("&lt;&gt;&amp;&quot;&apos;&#65;&#x1F600;é")
-    assert_equal(decode_entities(s.as_bytes()), "<>&\"'A😀é")
-    with assert_raises():
-        _ = decode_entities(String("&nope;").as_bytes())
-    with assert_raises():
-        _ = decode_entities(String("a & b").as_bytes())
-    with assert_raises():
-        _ = decode_entities(String("&#xD800;").as_bytes())
+def _text(doc: String) raises -> String:
+    return Document.parse(doc).text(0)
+
+
+def _attr(doc: String) raises -> String:
+    return Document.parse(doc).attr(0, "x")
+
+
+def test_references() raises:
+    assert_equal(
+        _text("<a>&lt;&gt;&amp;&quot;&apos;&#65;&#x1F600;é</a>"), "<>&\"'A😀é"
+    )
+    for bad in ["&nope;", "a & b", "&#xD800;", "&#0;", "&#;", "&#X41;", "&lt"]:
+        with assert_raises():
+            _ = _text(String("<a>", bad, "</a>"))
+        with assert_raises():
+            _ = _text(String("<a x='", bad, "'/>"))
+
+
+def test_white_space() raises:
+    # Line ends become LF; a reference keeps the character it names.
+    assert_equal(_text("<a>1\r\n2\r3&#13;</a>"), "1\n2\n3\r")
+    assert_equal(_attr("<a x='1\t2\r\n3&#10;'/>"), "1 2 3\n")
+    # A value that is a space is a value; indentation isn't.
+    assert_equal(_text("<a> </a>"), " ")
+    assert_equal(_text("<a>\n  <b/>\n</a>"), "")
+    assert_equal(_text("<a>x <b/> <c/>y</a>"), "x  y")
+
+
+def test_document_type() raises:
+    var dtd = String(
+        "<!DOCTYPE a [<!-- ]> --><!ENTITY e 'one <b>two</b>'>",
+        (
+            "<!ENTITY n '&#38;#60;'><!ATTLIST a x NMTOKENS ' p  q ' y ID"
+            " #IMPLIED>]>"
+        ),
+    )
+    assert_equal(_kinds(dtd + "<a>&e;</a>"), '<a "one " <b "two" >b >a ')
+    assert_equal(_text(dtd + "<a>&n;</a>"), "<")
+    assert_equal(_attr(dtd + "<a/>"), "p q")
+    assert_equal(_attr(dtd + "<a x=' r '/>"), "r")
+    for bad in [
+        "<!ELEMENT a (b,c|d)>",
+        "<!ATTLIST a x WRONG #IMPLIED>",
+        "<!ENTITY e '%p;'>",
+        "<!ELEMENT a>",
+    ]:
+        with assert_raises():
+            _ = _kinds(String("<!DOCTYPE a [", bad, "]><a/>"))
+
+
+def test_entities_outside_the_document() raises:
+    var dtd = String("<!DOCTYPE a [<!ENTITY e SYSTEM 'file:///etc/passwd'>]>")
+    var r = XmlReader(dtd + "<a>1&e;2</a>")
+    var kinds = List[Int]()
+    while True:
+        var ev = r.next()
+        kinds.append(ev.kind)
+        if ev.kind == EVENT_SKIPPED:
+            assert_equal(ev.name, "e")
+        if ev.kind == EVENT_EOF:
+            break
+    assert_equal(
+        kinds,
+        [
+            EVENT_START,
+            EVENT_TEXT,
+            EVENT_SKIPPED,
+            EVENT_TEXT,
+            EVENT_END,
+            EVENT_EOF,
+        ],
+    )
+    with assert_raises(contains="&e;"):
+        _ = _text(dtd + "<a>&e;</a>")
+    with assert_raises(contains="external entity"):
+        _ = _text(dtd + "<a x='&e;'/>")
+
+
+def test_entity_bombs() raises:
+    var laughs = String("<!DOCTYPE a [<!ENTITY e0 'ha'>")
+    for k in range(1, 12):
+        laughs += String("<!ENTITY e", k, " '")
+        for _ in range(10):
+            laughs += String("&e", k - 1, ";")
+        laughs += "'>"
+    laughs += "]>"
+    with assert_raises(contains="too much text"):
+        _ = _text(laughs + "<a>&e11;</a>")
+    with assert_raises(contains="too much text"):
+        _ = _text(laughs + "<a x='&e11;'/>")
+    with assert_raises(contains="itself"):
+        _ = _text("<!DOCTYPE a [<!ENTITY e '&f;'><!ENTITY f '&e;'>]><a>&e;</a>")
+
+
+def test_instructions() raises:
+    var r = XmlReader("<?go  now ?><a/>")
+    var ev = r.next()
+    assert_equal(ev.kind, EVENT_PI)
+    assert_equal(ev.name, "go")
+    assert_equal(ev.text, "now ")
+
+
+def test_encodings() raises:
+    var utf16: List[UInt8] = [0xFF, 0xFE, 60, 0, 97, 0, 62, 0, 0x2D, 0x4E]
+    utf16.extend([UInt8(60), 0, 47, 0, 97, 0, 62, 0])
+    assert_equal(Document.parse(data=Span(utf16)).text(0), "中")
+    var latin = List[UInt8](
+        "<?xml version='1.0' encoding='ISO-8859-1'?><a>".as_bytes()
+    )
+    latin.append(0xE9)
+    latin.extend("</a>".as_bytes())
+    assert_equal(Document.parse(data=Span(latin)).text(0), "é")
+    # The same byte isn't UTF-8.
+    var bad: List[UInt8] = [60, 97, 62, 0xE9, 60, 47, 97, 62]
+    with assert_raises(contains="UTF-8"):
+        _ = Document.parse(data=Span(bad))
 
 
 def test_malformed() raises:
@@ -75,6 +184,29 @@ def test_malformed() raises:
         _ = _kinds("junk<a/>")
     with assert_raises(contains="quoted"):
         _ = _kinds("<a x=1/>")
+    with assert_raises(contains="given twice"):
+        _ = _kinds("<a x='1' x='2'/>")
+    with assert_raises(contains="'<' in"):
+        _ = _kinds("<a x='<'/>")
+    with assert_raises(contains="']]>'"):
+        _ = _kinds("<a>]]></a>")
+    with assert_raises(contains="'--'"):
+        _ = _kinds("<a><!-- a -- b --></a>")
+    with assert_raises(contains="not allowed"):
+        _ = _kinds("<a>\x01</a>")
+    for bad in [
+        "<1a/>",
+        "<a x='1'y='2'/>",
+        "<a/><!DOCTYPE a>",
+        " <?xml version='1.0'?><a/>",
+        "<a></a",
+        "< a/>",
+        "<a>&#1;</a>",
+    ]:
+        with assert_raises():
+            _ = _kinds(String(bad))
+    with assert_raises(contains="line 2, column 3"):
+        _ = _kinds("<a>\n  </b></a>")
     with assert_raises(contains="no root"):
         _ = Document.parse("  <!-- nothing -->  ")
 
