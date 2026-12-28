@@ -1,21 +1,18 @@
-"""`xml` — a small pure-Mojo XML parser.
+"""`xml` — an XML 1.0 parser in pure Mojo.
 
-`xml.reader.XmlReader` is a pull parser (start / end / text events, entity
-decoding, CDATA, comments and DOCTYPE skipped). `xml.document.Document`
-builds a flat read-only tree on top of it and answers path queries, which is
-what reading an API response actually needs.
+`xml.reader.XmlReader` is a pull parser (start, end and text events).
+`xml.document.Document` is a flat read-only tree that answers path queries,
+which is what reading an API response actually needs. Both check that the
+document is well-formed; neither validates it or reads anything outside it.
 """
 
-from .reader import (
-    Attr,
+from .scanner import (
     EVENT_END,
     EVENT_EOF,
+    EVENT_PI,
+    EVENT_SKIPPED,
     EVENT_START,
     EVENT_TEXT,
-    XmlEvent,
-    XmlReader,
-    decode_entities,
-    is_blank,
-    local_name,
 )
+from .reader import Attr, XmlEvent, XmlReader, is_blank, local_name
 from .document import Document, NO_NODE

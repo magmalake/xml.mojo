@@ -2,8 +2,8 @@
 authors = ["Marius S <39998+winding-lines@users.noreply.github.com>"]
 channels = ["https://conda.modular.com/max", "conda-forge"]
 name = "xml.mojo"
-version = "0.1.5"
-description = "A small pure-Mojo XML pull parser and path-addressed read-only tree."
+version = "0.2.0"
+description = "XML 1.0 in pure Mojo: a pull parser and a read-only tree with path queries, checked with the W3C conformance suite."
 preview = ["pixi-build"]
 platforms = ["osx-arm64", "linux-64"]
 
@@ -17,16 +17,18 @@ mojo = "==1.3.0"
 
 [tasks]
 test = { cmd = "mkdir -p build && mojo run -I src -I tests tests/xml_test.mojo" }
-check = { depends-on = ["test"] }
-fmt = { cmd = "mojo format src tests" }
-format-check = { cmd = "mojo format src tests && git diff --exit-code -- src tests" }
+# The W3C conformance suite, compared with expat (Python's) event by event.
+conformance = { cmd = "sh tools/xmlconf.sh" }
+check = { depends-on = ["test", "conformance"] }
+fmt = { cmd = "mojo format src tests tools bench" }
+format-check = { cmd = "mojo format src tests tools bench && git diff --exit-code -- src tests tools bench" }
 
 # ── pixi-build: consumable as a pixi source dependency ──────────────────────
 # Conda package name is xml-mojo; the Mojo import stays `from xml import …`.
 [package]
 name = "xml-mojo"
-version = "0.1.5"
-description = "A small pure-Mojo XML pull parser and path-addressed read-only tree."
+version = "0.2.0"
+description = "XML 1.0 in pure Mojo: a pull parser and a read-only tree with path queries, checked with the W3C conformance suite."
 homepage = "https://magmalake.dev"
 repository = "https://github.com/magmalake/xml.mojo"
 license = "Apache-2.0"
