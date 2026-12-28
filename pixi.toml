@@ -26,6 +26,11 @@ format-check = { cmd = "mojo format src tests && git diff --exit-code -- src tes
 [package]
 name = "xml-mojo"
 version = "0.1.5"
+description = "A small pure-Mojo XML pull parser and path-addressed read-only tree."
+homepage = "https://magmalake.dev"
+repository = "https://github.com/magmalake/xml.mojo"
+license = "Apache-2.0"
+license-file = "LICENSE"
 
 [package.build]
 backend = { name = "pixi-build-mojo", version = "0.3.*" }
