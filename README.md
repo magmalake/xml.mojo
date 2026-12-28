@@ -31,6 +31,17 @@ content with the whitespace-only runs between child elements dropped.
 `Document.parse(data=bytes)` and `XmlReader(data=bytes)` take the bytes of a file or
 a response and work out the encoding: UTF-8, UTF-16, ISO-8859-1 or US-ASCII.
 
+## Install
+
+`xml` is on [Mojo Forge](https://forge.mojolang.org), prebuilt for macOS (Apple silicon) and Linux (x86-64). It needs exactly Mojo 1.3.0:
+
+```sh
+pixi init app -c conda-forge -c https://conda.modular.com/max -c https://forge.mojolang.org && cd app
+pixi add "mojo-compiler==1.3.0" "https://forge.mojolang.org::xml"
+```
+
+Or from a checkout next to your project: `-I ../xml.mojo/src`.
+
 ## Correctness
 
 It is a *non-validating processor* of XML 1.0, fifth edition: it checks that a
@@ -72,9 +83,6 @@ pugixml is not a conforming parser: it skips many of the checks above.
 pixi run test               # Mojo 1.3.0
 pixi run conformance        # the W3C suite; downloads it once
 ```
-
-Consume it by source path: check it out next to your project and add
-`-I ../xml.mojo/src`.
 
 ## License
 
